@@ -1,0 +1,7 @@
+# Never commit case data: reports, backups or theatre exports
+*.pdf
+*.csv
+*.xlsx
+*.xls
+*.json
+!manifest.webmanifest
