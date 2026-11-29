@@ -103,22 +103,34 @@
       <div class="g"><label class="l" for="ghRepo">Private repo name</label><input type="text" id="ghRepo" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
       <div class="g"><label class="l" for="ghPath">File name</label><input type="text" id="ghPath" value="logbook.csv" autocapitalize="none" autocomplete="off" spellcheck="false"></div>
       <div class="g"><label class="l" for="ghToken">Access token</label><input type="password" id="ghToken" autocomplete="off"></div>
+      <div class="g"><label class="l" for="ghPass">Encryption passphrase (only if your logbook is already encrypted)</label><input type="password" id="ghPass" autocomplete="current-password"></div>
       <button class="btn primary" id="ghConnect" type="button">Connect</button>
     </div>
     <div class="g" id="ghChoice" hidden><div id="ghChoiceText"></div><div class="actions"><button class="btn" id="ghUseRemote" type="button">Keep the GitHub copy</button><button class="btn" id="ghUseLocal" type="button">Keep this phone's copy</button><button class="btn" id="ghCancel" type="button">Cancel</button></div></div>
     <div class="actions" id="ghOn" hidden><button class="btn primary" id="ghSync" type="button">Sync now</button><button class="btn" id="ghReload" type="button">Reload from GitHub</button><button class="btn danger" id="ghOff" type="button">Disconnect</button></div>
     <div class="note warn" id="ghErr" hidden></div>
+    <div class="g" id="encBox" hidden>
+      <label class="l">Encryption</label>
+      <div class="note" id="encState"></div>
+      <div class="g" id="encForm">
+        <div class="g"><label class="l" for="encPass">Passphrase</label><input type="password" id="encPass" autocomplete="new-password"></div>
+        <div class="g" id="encPass2Row"><label class="l" for="encPass2">Passphrase again</label><input type="password" id="encPass2" autocomplete="new-password"></div>
+        <div class="note warn" id="encWarn">If you forget the passphrase, the GitHub copy and encrypted backup files cannot be opened by anyone, including you. Keep it in a password manager. Each phone needs it once.</div>
+        <div class="actions"><button class="btn primary" id="encGo" type="button">Encrypt my logbook</button><button class="btn" id="encCancel" type="button" hidden>Cancel</button></div>
+      </div>
+      <div class="actions" id="encChangeRow" hidden><button class="btn" id="encChange" type="button">Change passphrase</button></div>
+    </div>
   </div>
   <div class="card">
     <h2>Backup file</h2>
     <div class="note" id="bkState"></div>
-    <div class="note">Saves every case as one CSV file that you keep in Files, iCloud Drive or Google Drive, independent of GitHub.</div>
+    <div class="note">Saves every case as one file that you keep in Files, iCloud Drive or Google Drive, independent of GitHub. When encryption is on, the file is encrypted with your passphrase.</div>
     <div class="actions"><button class="btn primary" id="bkSave" type="button">Save backup file</button></div>
   </div>
   <div class="card">
     <h2>Restore from file</h2>
-    <div class="note">Loads a logbook CSV (a backup from this app, or your previous logbook's export). It replaces what is on this phone.</div>
-    <label class="l" for="rsFile">Choose a CSV file</label><input type="file" id="rsFile" accept=".csv,text/csv,text/comma-separated-values">
+    <div class="note">Loads a logbook CSV (a backup from this app, or your previous logbook's export) or an encrypted backup file. It replaces what is on this phone.</div>
+    <label class="l" for="rsFile">Choose a backup file</label><input type="file" id="rsFile" accept=".csv,.txt,text/csv,text/plain,text/comma-separated-values">
     <div class="g" id="rsConfirm" hidden><div id="rsText"></div><div class="actions"><button class="btn primary" id="rsYes" type="button">Load this file</button><button class="btn" id="rsNo" type="button">Cancel</button></div></div>
   </div>
   <div class="card">
@@ -132,7 +144,7 @@
     <label class="l" for="hpFile">Choose the export</label><input type="file" id="hpFile" accept=".csv,text/csv,text/comma-separated-values">
     <div class="g" id="hpConfirm" hidden><div id="hpList" class="g"></div><div class="actions"><button class="btn primary" id="hpGo" type="button">Import</button><button class="btn" id="hpNo" type="button">Cancel</button></div></div>
   </div>
-  <div class="note">Version 1.6. Cases are stored on this phone and in the places above, nowhere else.</div>
+  <div class="note">Version 1.7. Cases are stored on this phone and in the places above, nowhere else.</div>
 </section>
 </main>
 <nav><a href="#new" data-v="new">New case</a><a href="#cases" data-v="cases">Cases</a><a href="#summary" data-v="summary">Summary</a><a href="#backup" data-v="backup">Backup</a></nav>

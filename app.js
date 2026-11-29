@@ -176,12 +176,12 @@ function addMortality(recs){ const m={}; recs.forEach(r=>{ if(r.mort==null) retu
   Object.keys(m).forEach(k=>{ const o=stats.mort[k]; if(!o||m[k][0]>=o[0]) stats.mort[k]=m[k] }); statsDirty=true }
 function mergeStats(a,b){ const o={mort:Object.assign({},(b&&b.mort)||{})}; Object.keys((a&&a.mort)||{}).forEach(k=>{ if(!o.mort[k]||a.mort[k][0]>=o.mort[k][0]) o.mort[k]=a.mort[k] }); return o }
 function mortality(from,to){ const f=(from||'0000-00').slice(0,7), t=(to||'9999-99').slice(0,7); let n=0,d=0; const ks=Object.keys(stats.mort).filter(k=>k>=f&&k<=t).sort(); ks.forEach(k=>{n+=stats.mort[k][0];d+=stats.mort[k][1]}); return {n,d,from:ks[0],to:ks[ks.length-1]} }
-let all=[], dirty={}, meta={sha:'',etag:'',lastSync:0,lastBackup:0,changed:false,replace:false}, cfg=null, cache=null, syncErr='';
+let all=[], dirty={}, meta={sha:'',etag:'',lastSync:0,lastBackup:0,changed:false,replace:false}, cfg=null, cache=null, syncErr='', crypt=null, lockEnv=null;
 const idb=(()=>{let p;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('anaesthetic-logbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
   return {get:k=>open().then(d=>new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})),
     set:(k,v)=>open().then(d=>new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)}))}})();
 let saveChain=Promise.resolve();
-function persist(){ saveChain=saveChain.then(()=>Promise.all([idb.set('cases',all),idb.set('dirty',dirty),idb.set('meta',meta),idb.set('cfg',cfg),idb.set('stats',stats),idb.set('statsDirty',statsDirty)])).catch(()=>toast('Could not save to this phone. Free up space, then save a backup file.')); return saveChain }
+function persist(){ saveChain=saveChain.then(()=>Promise.all([idb.set('cases',all),idb.set('dirty',dirty),idb.set('meta',meta),idb.set('cfg',cfg),idb.set('stats',stats),idb.set('statsDirty',statsDirty),idb.set('crypt',crypt)])).catch(()=>toast('Could not save to this phone. Free up space, then save a backup file.')); return saveChain }
 function cases(){
   if(cache) return cache;
   cache=all.filter(c=>c.d).sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:(a.s<b.s?1:a.s>b.s?-1:0)); optCache=null; return cache;
@@ -252,6 +252,30 @@ function readCsv(text){
 /* ---------- GitHub sync: the CSV in your private repo is the master copy ---------- */
 const b64enc=s=>{const b=new TextEncoder().encode(s);let o='';for(let i=0;i<b.length;i+=0x8000)o+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(o)};
 const b64dec=s=>{const bin=atob(s.replace(/\s/g,''));const b=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return new TextDecoder().decode(b)};
+/* ---------- encryption: AES-256-GCM, key derived from your passphrase (PBKDF2-SHA256) ----------
+   The passphrase is never stored or sent anywhere. Only the derived key is kept, on this phone. */
+const ENC_HEAD='ANAESTHETIC-LOGBOOK ENCRYPTED v1', ENC_ITER=600000, ENC_MIN=12;
+const u8b64=u=>{let o='';for(let i=0;i<u.length;i+=0x8000)o+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(o)};
+const b64u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const isSealed=t=>typeof t==='string'&&t.startsWith(ENC_HEAD);
+function envOf(t){ try{const j=JSON.parse(t.slice(ENC_HEAD.length)); if(j.salt&&j.iv&&j.ct) return j}catch(e){} throw new Error('The encrypted file is damaged.') }
+async function deriveRaw(pass,saltB64,iter){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass.normalize('NFC')),'PBKDF2',false,['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:b64u8(saltB64),iterations:iter||ENC_ITER},base,256)) }
+const aesKey=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+function needPass(env,m){const e=new Error(m||'This logbook is encrypted. Enter your passphrase under Encryption to unlock it on this phone.');e.needPass=true;e.env=env;return e}
+async function sealText(text){ if(!crypt) return text; const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await aesKey(crypt.raw),new TextEncoder().encode(text)));
+  return ENC_HEAD+'\n'+JSON.stringify({kdf:'PBKDF2-SHA256',iter:crypt.iter,salt:crypt.salt,iv:u8b64(iv),ct:u8b64(ct)})+'\n' }
+async function openText(text,raw){ if(!isSealed(text)) return text; const env=envOf(text);
+  if(!raw){ const k=crypt&&[crypt].concat(crypt.old||[]).find(k=>k.salt===env.salt); if(!k) throw needPass(env); raw=k.raw }
+  try{ return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(env.iv)},await aesKey(raw),b64u8(env.ct))) }
+  catch(e){ throw needPass(env,'That passphrase does not unlock this logbook.') } }
+async function keyFromPass(pass,env){ // env given: unlock an existing file; otherwise make a new key
+  const salt=env?env.salt:u8b64(crypto.getRandomValues(new Uint8Array(16))), iter=env?(env.iter||ENC_ITER):ENC_ITER;
+  return {salt,iter,raw:await deriveRaw(pass,salt,iter)} }
+function useKey(k){ const old=crypt?[{salt:crypt.salt,raw:crypt.raw}].concat(crypt.old||[]).filter(o=>o.salt!==k.salt).slice(0,4):[]; crypt=Object.assign(k,{old}) }
+
 function ghError(r){const e=new Error(r.status===401?'GitHub rejected the token. Create a new one and reconnect.':r.status===403?'GitHub refused access. Check the token has Contents read and write on this repo.':r.status===404?'Repo not found, or the token cannot see it.':'GitHub error '+r.status+'.');e.http=r.status;return e}
 function ghFetch(c,url,opt){opt=opt||{};return fetch('https://api.github.com/repos/'+encodeURIComponent(c.owner)+'/'+encodeURIComponent(c.repo)+url,{method:opt.method||'GET',cache:'no-store',body:opt.body,
   headers:Object.assign({'Authorization':'Bearer '+c.token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},opt.headers||{})})}
@@ -262,10 +286,12 @@ async function ghGet(c,etag){
   const j=await r.json(); let text;
   if(j.content&&j.encoding==='base64') text=b64dec(j.content);
   else {const r2=await ghFetch(c,ghPath(c),{headers:{'Accept':'application/vnd.github.raw+json'}}); if(!r2.ok) throw ghError(r2); text=await r2.text()}
-  return {sha:j.sha,text,etag:r.headers.get('ETag')||''};
+  const salt=isSealed(text)?envOf(text).salt:''; text=await openText(text);
+  return {sha:j.sha,text,salt,etag:r.headers.get('ETag')||''};
 }
+async function ghGetRaw(c){ const r=await ghFetch(c,ghPath(c),{headers:{'Accept':'application/vnd.github.raw+json'}}); if(!r.ok) throw ghError(r); return r.text() }
 async function ghPut(c,text,sha,n){
-  const body={message:typeof n==='string'?n:'Logbook update: '+n+' cases',content:b64enc(text)}; if(sha) body.sha=sha;
+  const body={message:typeof n==='string'?n:'Logbook update: '+n+' cases',content:b64enc(await sealText(text))}; if(sha) body.sha=sha;
   const r=await ghFetch(c,ghPath(c),{method:'PUT',body:JSON.stringify(body)});
   if(r.status===409||r.status===422) return {conflict:true}; if(!r.ok) throw ghError(r);
   return {sha:(await r.json()).content.sha};
@@ -275,23 +301,24 @@ let syncing=false, syncAgain=false, syncT;
 function syncSoon(){clearTimeout(syncT); syncT=setTimeout(()=>sync(false),1200)}
 async function sync(pull){
   if(!cfg) return false; if(syncing){syncAgain=true;return null} if(navigator.onLine===false){syncLabel();return false}
-  syncing=true; let tries=0, failed=false;
+  syncing=true; let tries=0, failed=false; const reseal=!!meta.reseal;
   try{
     for(;;){
       const snap=JSON.parse(JSON.stringify(dirty)), replace=meta.replace; let list=all, sha=meta.sha, etag=meta.etag, got=null;
       if(pull||!sha){ got=await ghGet(cfg,replace?'':meta.etag);
         if(got.missing) sha=''; else if(!got.unchanged){ etag=got.etag; if(!replace&&got.sha!==meta.sha) list=applyDirty(readCsv(got.text).cases,snap); sha=got.sha } }
-      if(replace||Object.keys(snap).length||(got&&got.missing)){
+      const needSeal=!!(crypt&&got&&!got.missing&&!got.unchanged&&got.salt!==crypt.salt);
+      if(replace||reseal||needSeal||Object.keys(snap).length||(got&&got.missing)){
         const res=await ghPut(cfg,toCsv(list,true),sha,list.length);
         if(res.conflict){ if(++tries>2) throw new Error('GitHub kept rejecting the update. Try Sync now.'); pull=true; meta.sha=''; meta.etag=''; continue }
         sha=res.sha; etag='';
       }
       Object.keys(snap).forEach(k=>{if(JSON.stringify(dirty[k])===JSON.stringify(snap[k])) delete dirty[k]});
-      all=applyDirty(list,dirty); meta.sha=sha; meta.etag=etag; meta.replace=false; meta.lastSync=Date.now(); syncErr=''; cache=null; break;
+      all=applyDirty(list,dirty); meta.sha=sha; meta.etag=etag; meta.replace=false; meta.reseal=false; meta.lastSync=Date.now(); syncErr=''; lockEnv=null; cache=null; break;
     }
-  }catch(e){ failed=true; syncErr=e.http||!(e instanceof TypeError)?e.message:''; }
+  }catch(e){ failed=true; syncErr=e.http||!(e instanceof TypeError)?e.message:''; if(e.needPass) lockEnv=e.env; }
   if(!failed&&(pull||statsDirty)){ try{ const c=Object.assign({},cfg,{path:cfg.path.replace(/\.csv$/i,'')+'-stats.json'}), got=await ghGet(c,''); let remote={mort:{}}; if(!got.missing){try{remote=JSON.parse(got.text)}catch(e){}}
-    const merged=mergeStats(stats,remote); stats=merged; if(statsDirty&&JSON.stringify(merged)!==JSON.stringify(remote)) await ghPut(c,JSON.stringify(merged),got.missing?'':got.sha,'Mortality totals update'); statsDirty=false }catch(e){} }
+    const merged=mergeStats(stats,remote); stats=merged; if((statsDirty&&JSON.stringify(merged)!==JSON.stringify(remote))||(crypt&&!got.missing&&got.salt!==crypt.salt)) await ghPut(c,JSON.stringify(merged),got.missing?'':got.sha,'Mortality totals update'); statsDirty=false }catch(e){} }
   syncing=false; persist(); syncLabel(); refresh();
   if(!failed&&(syncAgain||Object.keys(dirty).length)){syncAgain=false;syncSoon()} else syncAgain=false;
   return !failed;
@@ -302,13 +329,24 @@ const when=t=>t?new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',
 function drawBackup(){
   if(!$('ghState')) return;
   $('ghForm').hidden=!!cfg||!$('ghChoice').hidden; $('ghOn').hidden=!cfg;
-  $('ghState').textContent=cfg?'Connected to '+cfg.owner+'/'+cfg.repo+' ('+cfg.path+'). Last synced: '+when(meta.lastSync)+'.':'Not connected. Cases are stored on this phone only.';
-  $('ghErr').hidden=!syncErr; $('ghErr').textContent=syncErr;
+  $('ghState').textContent=cfg?'Connected to '+cfg.owner+'/'+cfg.repo+' ('+cfg.path+'). Last synced: '+when(meta.lastSync)+'.'+(crypt?' Encrypted.':''):'Not connected. Cases are stored on this phone only.';
+  $('ghErr').hidden=!syncErr; $('ghErr').textContent=syncErr; drawEnc();
   const stale=all.length&&(!meta.lastBackup||(meta.changed&&Date.now()-meta.lastBackup>30*864e5));
   $('bkState').textContent='Last backup file saved: '+when(meta.lastBackup)+'.'; $('bkState').className='note'+(stale?' warn':'');
   const nt=untidy().length; $('tdState').textContent=nt?nt+(nt===1?' case uses':' cases use')+' an operation name that has a standard form (for example "laparoscopic cholecystectomy" becomes "lap chole").':'Operation names are tidy.'; $('tdGo').hidden=!nt; if(!tdArmed) $('tdGo').textContent='Rename '+nt+(nt===1?' case':' cases');
   $('nag').hidden=!(all.length===0||stale);
   $('nagText').textContent=all.length===0?'No cases on this phone yet. Load your logbook file in Backup.':'No backup file saved '+(meta.lastBackup?'in the last 30 days':'yet')+'.';
+}
+let encChanging=false;
+function drawEnc(){
+  const box=$('encBox'); if(!box) return; box.hidden=!cfg; if(!cfg) return;
+  const mode=lockEnv?'unlock':!crypt?'on':encChanging?'change':'done';
+  $('encState').textContent=mode==='unlock'?'The GitHub copy is encrypted with a passphrase this phone does not have yet. Enter it to unlock.'
+    :mode==='on'?'Off. The file on GitHub is plain text: anyone who gets into the repo, or any app or tool you have given access to it, can read your cases.'
+    :'On. The file on GitHub and your backup files are encrypted with your passphrase. Without the passphrase nobody can read them, including you.';
+  $('encState').className='note'+(mode==='on'||mode==='unlock'?' warn':'');
+  $('encForm').hidden=mode==='done'; $('encPass2Row').hidden=mode==='unlock'; $('encWarn').hidden=mode==='unlock'; $('encChangeRow').hidden=mode!=='done';
+  $('encGo').textContent=mode==='unlock'?'Unlock':mode==='change'?'Change passphrase':'Encrypt my logbook'; $('encCancel').hidden=mode!=='change';
 }
 const untidy=()=>all.filter(c=>c.op&&tidyName(c.op)!==c.op); let tdArmed=false;
 let pendingCfg=null, pendingRemote=null, pendingRestore=null;
@@ -321,7 +359,9 @@ function setupBackup(){
     try{
       const r=await ghFetch(c,''); if(!r.ok) throw ghError(r); const info=await r.json();
       if(!info.private) throw new Error('That repo is public. Use a private repo for your cases.');
-      const rem=await ghGet(c,''); $('ghToken').value='';
+      let rem; try{ rem=await ghGet(c,'') }catch(e){ if(!e.needPass) throw e; const p=$('ghPass').value; if(!p) throw new Error('This logbook is encrypted. Enter its passphrase above, then Connect.');
+        $('ghConnect').textContent='Unlocking…'; const k=await keyFromPass(p,e.env); await openText(await ghGetRaw(c),k.raw); useKey(k); rem=await ghGet(c,'') }
+      $('ghToken').value=''; $('ghPass').value='';
       if(!rem.missing&&all.length){ const n=readCsv(rem.text).cases.length; pendingCfg=c; pendingRemote=rem;
         $('ghChoiceText').textContent='GitHub already has a logbook with '+n.toLocaleString('en-GB')+' cases, and this phone has '+all.length.toLocaleString('en-GB')+'. Which should be kept?';
         $('ghChoice').hidden=false; $('ghErr').hidden=true; drawBackup() }
@@ -333,24 +373,43 @@ function setupBackup(){
   const choose=useRemote=>{ cfg=pendingCfg; meta.etag='';
     if(useRemote){all=readCsv(pendingRemote.text).cases;dirty={};meta.sha=pendingRemote.sha;meta.replace=false;meta.lastSync=Date.now()} else {dirty={};meta.sha='';meta.replace=true}
     pendingCfg=pendingRemote=null; $('ghChoice').hidden=true; cache=null; persist(); toast('Connected'); syncLabel(); refresh(); sync(false) };
+  $('encChange').onclick=()=>{encChanging=true;drawEnc()};
+  $('encCancel').onclick=()=>{encChanging=false;$('encPass').value='';$('encPass2').value='';drawEnc()};
+  $('encGo').onclick=async()=>{
+    const p=$('encPass').value, p2=$('encPass2').value, unlocking=!!lockEnv, err=m=>{$('ghErr').textContent=m;$('ghErr').hidden=false};
+    if(!unlocking){ if(p.length<ENC_MIN) return err('Use a passphrase of at least '+ENC_MIN+' characters. Several unrelated words work well.'); if(p!==p2) return err('The two passphrases do not match.') }
+    else if(!p) return err('Enter your passphrase.');
+    const b=$('encGo'), label=b.textContent; b.disabled=true; b.textContent='Working…';
+    try{
+      if(unlocking){ const k=await keyFromPass(p,lockEnv); await openText(await ghGetRaw(cfg),k.raw); useKey(k); lockEnv=null; syncErr='' }
+      else { useKey(await keyFromPass(p)); meta.reseal=true; encChanging=false }
+      $('encPass').value=''; $('encPass2').value=''; await persist(); drawBackup();
+      toast(unlocking?'Unlocked':'Encrypting the GitHub copy…'); const ok=await sync(true);
+      toast(ok?(unlocking?'Unlocked and synced':'Your logbook on GitHub is now encrypted'):(syncErr||'Saved on this phone. It will encrypt the GitHub copy at the next sync.'));
+    }catch(e){ err(e.needPass?'That passphrase does not unlock this logbook.':e instanceof TypeError?'Could not reach GitHub. Check your connection.':e.message) }
+    b.disabled=false; b.textContent=label;
+  };
   $('ghUseRemote').onclick=()=>choose(true); $('ghUseLocal').onclick=()=>choose(false);
   $('ghCancel').onclick=()=>{pendingCfg=pendingRemote=null;$('ghChoice').hidden=true;drawBackup()};
   const report=ok=>toast(ok===null?'A sync is already running. Try again in a moment.':ok?'Up to date: '+cases().length.toLocaleString('en-GB')+' cases, '+all.filter(c=>c.h).length+' with a theatre record':(syncErr||'Could not reach GitHub. Check your connection and try again.'));
   $('ghSync').onclick=async()=>{toast('Syncing…');report(await sync(true))};
   $('ghReload').onclick=async()=>{toast('Reloading from GitHub…');meta.sha='';meta.etag='';report(await sync(true))};
   let offArmed=false; $('ghOff').onclick=()=>{ if(!offArmed){offArmed=true;$('ghOff').textContent='Tap again to disconnect';return} offArmed=false;$('ghOff').textContent='Disconnect';
-    cfg=null;meta.sha='';meta.etag='';meta.replace=false;dirty={};syncErr='';persist();syncLabel();toast('Disconnected. The token was removed from this phone.') };
+    cfg=null;crypt=null;lockEnv=null;meta.sha='';meta.etag='';meta.replace=false;meta.reseal=false;dirty={};syncErr='';persist();syncLabel();toast('Disconnected. The token and encryption key were removed from this phone.') };
   $('bkSave').onclick=async()=>{
-    const name='anaesthetic-logbook_'+today()+'.csv', text=toCsv(cases(),true); let ok=false;
-    try{ const f=new File([text],name,{type:'text/csv'});
+    const name='anaesthetic-logbook_'+today()+(crypt?'_encrypted.txt':'.csv'), text=await sealText(toCsv(cases(),true)), type=crypt?'text/plain':'text/csv'; let ok=false;
+    try{ const f=new File([text],name,{type});
       if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});ok=true} }catch(e){ if(e&&e.name==='AbortError') return }
     if(!ok) download(name,text);
     meta.lastBackup=Date.now(); meta.changed=false; persist(); drawBackup(); toast('Backup file saved');
   };
   $('rsFile').onchange=async()=>{ const f=$('rsFile').files[0]; if(!f) return;
-    try{ pendingRestore=readCsv(await f.text()); if(!pendingRestore.cases.length) throw new Error('No cases found in that file.');
+    try{ let text=await f.text();
+      if(isSealed(text)){ try{ text=await openText(text) }catch(e){ if(!e.needPass) throw e; const p=prompt('This backup file is encrypted. Enter the passphrase it was saved with:'); if(!p) return;
+        text=await openText(text,(await keyFromPass(p,e.env)).raw) } }
+      pendingRestore=readCsv(text); if(!pendingRestore.cases.length) throw new Error('No cases found in that file.');
       $('rsText').textContent='The file has '+pendingRestore.cases.length.toLocaleString('en-GB')+' cases'+(pendingRestore.removed?' ('+pendingRestore.removed+' patient numbers were removed from notes)':'')+'. '+(all.length?'This replaces the '+all.length.toLocaleString('en-GB')+' cases on this phone'+(cfg?' and on GitHub.':'.'):'');
-      $('rsConfirm').hidden=false }catch(e){ toast(e.message) } $('rsFile').value='' };
+      $('rsConfirm').hidden=false }catch(e){ toast(e.needPass?'That passphrase does not open this backup file.':e.message) } $('rsFile').value='' };
   $('rsYes').onclick=()=>{ all=pendingRestore.cases; pendingRestore=null; dirty={}; meta.changed=true; if(cfg) meta.replace=true; cache=null; $('rsConfirm').hidden=true; persist(); syncLabel(); refresh(); loadForm(blank()); toast('Logbook loaded'); syncSoon() };
   $('tdGo').onclick=()=>{ if(!tdArmed){tdArmed=true;$('tdGo').textContent='Tap again to rename';return} tdArmed=false; const L=untidy(), now=Date.now();
     L.forEach(c=>{const n=Object.assign({},c,{op:tidyName(c.op),u:now}); all[all.indexOf(c)]=n; dirty[n.id]=n}); meta.changed=true; cache=null; persist(); syncLabel(); refresh(); toast(L.length+' cases renamed'); syncSoon() };
@@ -695,7 +754,7 @@ function route(){
 }
 function refresh(){ const v=location.hash.slice(1); if(v==='cases'){yearOptions();drawList()} else if(v==='summary') drawSummary(); else if(v!=='backup'&&!F.id){redraw.forEach(f=>f());drawOps()} }
 async function start(){
-  try{ all=(await idb.get('cases'))||[]; dirty=(await idb.get('dirty'))||{}; meta=Object.assign(meta,(await idb.get('meta'))||{}); cfg=(await idb.get('cfg'))||null; stats=(await idb.get('stats'))||{mort:{}}; statsDirty=!!(await idb.get('statsDirty')); if(meta.v!==2&&meta.v!==3){meta.v=2;meta.sha='';meta.etag=''}
+  try{ all=(await idb.get('cases'))||[]; dirty=(await idb.get('dirty'))||{}; meta=Object.assign(meta,(await idb.get('meta'))||{}); cfg=(await idb.get('cfg'))||null; stats=(await idb.get('stats'))||{mort:{}}; statsDirty=!!(await idb.get('statsDirty')); crypt=(await idb.get('crypt'))||null; if(meta.v!==2&&meta.v!==3){meta.v=2;meta.sha='';meta.etag=''}
     all=all.map(liftHosp); Object.keys(dirty).forEach(k=>{dirty[k]=liftHosp(dirty[k])});
     if(meta.v===2){ const me=hospMe(all.filter(c=>c.h).map(c=>c.h.cons).concat(all.filter(c=>c.h).map(c=>c.h.anaes))), now=Date.now(); let k=0;
       all=all.map(c=>{ if(!c.h) return c; const n=Object.assign({},c), s=c.h.tAn||c.h.tAnRoom, e=c.h.tRec||c.h.tEnd; if(s&&e){n.s=s;n.e=e} if(!n.sup&&n.notes==='Added from hospital theatre record') n.sup=supFromHosp(c.h.cons,c.h.anaes,me);
