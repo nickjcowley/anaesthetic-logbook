@@ -442,7 +442,7 @@ function chipGroup(host,o){
     const rest=list.filter(v=>!shown.includes(v));
     if(rest.length||o.allowNew){
       const s=document.createElement('select');s.className='more';s.setAttribute('aria-label','More options');
-      s.innerHTML='<option value="">More…</option>'+rest.map(v=>'<option>'+esc(v)+'</option>').join('')+(o.allowNew?'<option value="__new">Add new…</option>':'');
+      s.innerHTML='<option value="">More…</option>'+rest.map(v=>'<option value="'+esc(v)+'">'+esc(lab(v))+'</option>').join('')+(o.allowNew?'<option value="__new">Add new…</option>':'');
       s.onchange=()=>{ if(s.value==='__new'){const i=document.createElement('input');i.type='text';i.placeholder='Type and press Enter';i.setAttribute('aria-label','New option');
           const done=()=>{const v=i.value.trim(); if(v) o.set(o.multi?o.get().concat([v]):v); draw()};
           i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();done()}}; i.onblur=done; s.replaceWith(i); i.focus(); return}
@@ -458,13 +458,12 @@ let F={}, fillSnapshot=null, redraw=[];
 const INCIDENTS=['','Respiratory event','Airway event','Cardiovascular event','Drug or fluid error','Regional complication','Equipment problem','Other'];
 function blank(keep){
   const all=cases(), d=(keep&&keep.d)||today();
-  const sameDay=all.filter(c=>c.d===d&&c.e).map(c=>c.e).sort();
-  return {id:null,d,s:(keep&&keep.e)||sameDay[sameDay.length-1]||'',e:'',sup:(keep&&keep.sup)||(all[0]?all[0].sup:''),sex:'',age:'',asa:'',
+  return {id:null,d,s:(keep&&keep.e)?roundHalf(keep.e):'09:00',e:'',dur:'',sup:(keep&&keep.sup)||(all[0]?all[0].sup:''),sex:'',age:'',asa:'',
     pri:(keep&&keep.pri)||'',spec:(keep&&keep.spec)||'',op:'',a1:'',mt:'',a2:'',a2s:'',a2t:'',procs:[],notes:'',inc:'',incd:'',grp:''};
 }
 function loadForm(c){
   F=JSON.parse(JSON.stringify(c)); F.procs=F.procs||[]; F.mt=maint(F); fillSnapshot=null;
-  $('fDate').value=F.d; syncDates(); $('fStart').value=F.s||''; $('fEnd').value=F.e||''; $('fAge').value=F.age===''||F.age==null?'':F.age; $('fOp').value=F.op||'';
+  $('fDate').value=F.d; syncDates(); setStart(F.s||''); { const a=mins(F.s),b=mins(F.e); F.dur=(a!=null&&b!=null&&a!==b)?(b-a+1440)%1440:''; } checking=false; missing(); $('fAge').value=F.age===''||F.age==null?'':F.age; $('fOp').value=F.op||'';
   $('fNotes').value=F.notes||''; $('fInc').value=INCIDENTS.includes(F.inc)?F.inc:''; $('fIncd').value=F.incd||'';
   $('moreDet').open=!!(F.notes||F.inc||F.incd); $('fillNote').hidden=true; $('formErr').hidden=true; idCheck();
   const editing=!!F.id&&!F._copy;
@@ -510,26 +509,53 @@ function setupForm(){
   g('gA2s',{list:()=>['Solo','Supervised','Observed'],get:()=>F.a2s,set:v=>F.a2s=v});
   g('gA2t',{list:()=>['Ultrasound guided','Anatomical','Nerve simulator'],get:()=>F.a2t,set:v=>F.a2t=v});
   g('gProc',{list:()=>opts().proc,top:8,multi:true,allowNew:true,get:()=>F.procs.map(p=>p[0]),set:v=>{F.procs=v.map(n=>F.procs.find(p=>p[0]===n)||[n,'','']); if(isGA(F)&&!F.mt&&v.some(n=>/^(tci|tiva)$/i.test(n))){F.mt='TIVA';redraw.forEach(f=>f())}}});
-  const durs=[[30,'30 min'],[45,'45 min'],[60,'1 h'],[90,'1½ h'],[120,'2 h'],[180,'3 h'],[240,'4 h']];
-  durs.forEach(([m,l])=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=l;b.onclick=()=>{if(!$('fStart').value){$('fStart').value='09:00'}$('fEnd').value=addMin($('fStart').value,m)};$('gDur').appendChild(b)});
+  g('gDur',{list:()=>DURS.map(x=>String(x[0])),top:7,label:v=>durLabel(+v),get:()=>F.dur!==''&&F.dur!=null?String(F.dur):'',set:v=>F.dur=v?+v:''});
+  ['click','input','change'].forEach(ev=>$('v-new').addEventListener(ev,()=>{ if(checking) setTimeout(()=>{ if(checking) showPrompt(missing()) },0) }));
   $('fOp').oninput=()=>{F.op=$('fOp').value;drawOps()};
   $('fGrp').onchange=()=>{F.grp=$('fGrp').value};
   $('fOp').onchange=()=>{const x=opts().opMap.get(normOp($('fOp').value)); if(x) smartFill(x)};
   $('fNotes').oninput=idCheck; $('fIncd').oninput=idCheck;
-  $('fDate').onchange=()=>{ if(!F.id&&!$('fStart').value){const b=blank({d:$('fDate').value});$('fStart').value=b.s} };
+  $('fDate').onchange=()=>{ if(!F.id&&!$('fStart').value) setStart('09:00') };
   $('fillUndo').onclick=()=>{F.a1='';F.mt='';F.a2='';F.a2s='';F.a2t='';F.procs=[];if(fillSnapshot){F.spec=fillSnapshot.spec;F.pri=fillSnapshot.pri}$('fillNote').hidden=true;redraw.forEach(f=>f());a2vis()};
   $('cancelEdit').onclick=()=>loadForm(blank());
-  $('save').onclick=save;
+  $('save').onclick=()=>save(false);
   $('del').onclick=()=>{ if(!delArmed){delArmed=true;$('del').textContent='Tap again to delete';return}
     store({id:F.id,deleted:true}); toast('Case deleted'); loadForm(blank()); refresh() };
 }
-function save(){
-  F.d=$('fDate').value; F.s=$('fStart').value; F.e=$('fEnd').value; F.op=tidyName($('fOp').value); if(F.grp===autoGroup(F)) F.grp='';
+/* ---------- start time, duration and the missing-fields prompt ---------- */
+const DURS=[[30,'30 min'],[45,'45 min'],[60,'1 h'],[90,'1½ h'],[120,'2 h'],[180,'3 h'],[240,'4 h'],[15,'15 min'],[150,'2½ h'],[300,'5 h'],[360,'6 h'],[480,'8 h']];
+function durLabel(m){ const d=DURS.find(x=>x[0]===m); if(d) return d[1]; const h=Math.floor(m/60),r=m%60; return (h?h+' h':'')+(h&&r?' ':'')+(r?r+' min':'') }
+function roundHalf(t){ const m=mins(t); return m==null?'':addMin('00:00',Math.round(m/30)*30) }
+function setStart(v){
+  const list=[]; for(let m=0;m<1440;m+=30) list.push(addMin('00:00',m));
+  if(v&&!list.includes(v)){ list.push(v); list.sort() }
+  $('fStart').innerHTML='<option value="">Choose…</option>'+list.map(t=>'<option>'+t+'</option>').join('');
+  $('fStart').value=v||'';
+}
+let checking=false;
+function missing(){
+  const m=[], add=(k,ok,l)=>{ if(!ok) m.push([k,l]) };
+  add('date',$('fDate').value,'date'); add('start',$('fStart').value,'start time'); add('dur',F.dur!==''&&F.dur!=null,'duration');
+  add('sup',F.sup,'supervision'); add('age',$('fAge').value!=='','age'); add('sex',F.sex,'sex'); add('asa',F.asa,'ASA');
+  add('pri',F.pri,'priority'); add('op',$('fOp').value.trim(),'operation'); add('a1',F.a1,'primary technique');
+  if(isGA(F)&&!F.mt&&(!F.id||F._copy)) add('mt',false,'maintenance (TIVA or volatile)');
+  document.querySelectorAll('#v-new [data-req]').forEach(e=>e.classList.toggle('miss',checking&&m.some(x=>x[0]===e.dataset.req)));
+  return m;
+}
+function showPrompt(m){
+  const box=$('formErr');
+  if(!m.length){ box.hidden=true; return }
+  box.innerHTML='Still to fill in: '+m.map(x=>esc(x[1])).join(', ')+'.'+($('fDate').value?' <button type="button" class="linkbtn" id="saveAnyway">Save anyway</button>':' A date is needed to save.');
+  box.hidden=false;
+  const b=$('saveAnyway'); if(b) b.onclick=()=>save(true);
+}
+function save(force){
+  F.d=$('fDate').value; F.s=$('fStart').value; F.e=F.s&&F.dur?addMin(F.s,F.dur):''; F.op=tidyName($('fOp').value); if(F.grp===autoGroup(F)) F.grp='';
   const a=$('fAge').value; F.age=a===''?'':Math.round(+a); F.notes=$('fNotes').value.trim(); F.inc=$('fInc').value; F.incd=$('fIncd').value.trim();
-  const miss=[]; if(!F.d)miss.push('date'); if(!F.op)miss.push('operation'); if(!F.a1&&!F.a2)miss.push('anaesthetic technique'); if(isGA(F)&&!F.mt&&(!F.id||F._copy))miss.push('maintenance (TIVA or volatile)');
-  if(miss.length){$('formErr').textContent='Add the '+miss.join(', ')+' before saving.';$('formErr').hidden=false;return}
-  $('formErr').hidden=true;
-  const editing=!!F.id&&!F._copy, c=JSON.parse(JSON.stringify(F)); delete c._copy;
+  checking=true; const miss=missing();
+  if(!F.d||(miss.length&&!force)){ showPrompt(miss); $('formErr').scrollIntoView({block:'nearest'}); return }
+  checking=false; missing(); $('formErr').hidden=true;
+  const editing=!!F.id&&!F._copy, c=JSON.parse(JSON.stringify(F)); delete c._copy; delete c.dur;
   if(!editing) c.id='n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   store(c); toast(editing?'Changes saved':'Saved: '+c.op);
   loadForm(editing?blank():blank({d:c.d,e:c.e||c.s,sup:c.sup,spec:c.spec,pri:c.pri}));

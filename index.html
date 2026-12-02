@@ -16,40 +16,39 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><h1>Anaesthetic Logbook</h1><div id="sync">Loading…</div></header>
+<header><div><h1>Anaesthetic Logbook</h1><div class="ver">Version 1.8</div></div><div id="sync">Loading…</div></header>
 <main>
 <section class="view" id="v-new">
   <div class="banner" id="nag" hidden><span id="nagText"></span><a class="linkbtn" href="#backup">Open Backup</a></div>
   <div class="banner" id="editBanner" hidden><span id="editText"></span><button class="linkbtn" id="cancelEdit" type="button">Cancel</button></div>
   <div class="card">
     <div class="row">
-      <div class="f" style="flex-basis:100%"><label class="l" for="fDate">Date</label><div class="datebox"><span></span><input type="date" id="fDate"></div></div>
-      <div class="f"><label class="l" for="fStart">Start</label><input type="time" id="fStart"></div>
-      <div class="f"><label class="l" for="fEnd">End</label><input type="time" id="fEnd"></div>
+      <div class="f" style="flex-basis:100%"><label class="l" for="fDate" data-req="date">Date</label><div class="datebox"><span></span><input type="date" id="fDate"></div></div>
+      <div class="f"><label class="l" for="fStart" data-req="start">Start time</label><select id="fStart"></select></div>
     </div>
-    <div class="g"><span class="l">Duration from start</span><div class="chips" id="gDur"></div></div>
-    <div class="g"><span class="l">Supervision</span><div class="chips" id="gSup"></div></div>
+    <div class="g"><span class="l" data-req="dur">Duration</span><div class="chips" id="gDur"></div></div>
+    <div class="g"><span class="l" data-req="sup">Supervision</span><div class="chips" id="gSup"></div></div>
   </div>
   <div class="card">
     <h2>Patient</h2>
     <div class="row">
-      <div class="f" style="max-width:110px"><label class="l" for="fAge">Age (years)</label><input type="number" id="fAge" inputmode="numeric" min="0" max="120"></div>
-      <div class="g"><span class="l">Sex</span><div class="chips" id="gSex"></div></div>
+      <div class="f" style="max-width:110px"><label class="l" for="fAge" data-req="age">Age (years)</label><input type="number" id="fAge" inputmode="numeric" min="0" max="120"></div>
+      <div class="g"><span class="l" data-req="sex">Sex</span><div class="chips" id="gSex"></div></div>
     </div>
-    <div class="g"><span class="l">ASA</span><div class="chips" id="gAsa"></div></div>
-    <div class="g"><span class="l">Priority</span><div class="chips" id="gPri"></div></div>
+    <div class="g"><span class="l" data-req="asa">ASA</span><div class="chips" id="gAsa"></div></div>
+    <div class="g"><span class="l" data-req="pri">Priority</span><div class="chips" id="gPri"></div></div>
   </div>
   <div class="card">
     <h2>Operation</h2>
     <div class="g"><span class="l">Speciality</span><div class="chips" id="gSpec"></div></div>
-    <div class="g"><label class="l" for="fOp">Operation</label><input type="text" id="fOp" autocomplete="off" autocapitalize="none" placeholder="Type, or tap one of yours below"><div class="chips" id="gOp"></div></div>
+    <div class="g"><label class="l" for="fOp" data-req="op">Operation</label><input type="text" id="fOp" autocomplete="off" autocapitalize="none" placeholder="Type, or tap one of yours below"><div class="chips" id="gOp"></div></div>
     <div class="g"><label class="l" for="fGrp">Operation group</label><select id="fGrp"></select></div>
     <div class="banner" id="fillNote" hidden><span id="fillText"></span><button class="linkbtn" id="fillUndo" type="button">Clear</button></div>
   </div>
   <div class="card">
     <h2>Anaesthetic</h2>
-    <div class="g"><span class="l">Primary technique</span><div class="chips" id="gA1"></div></div>
-    <div class="g" id="mtBox" hidden><span class="l">Maintenance</span><div class="chips" id="gMt"></div></div>
+    <div class="g"><span class="l" data-req="a1">Primary technique</span><div class="chips" id="gA1"></div></div>
+    <div class="g" id="mtBox" hidden><span class="l" data-req="mt">Maintenance</span><div class="chips" id="gMt"></div></div>
     <div class="g"><span class="l">Regional or neuraxial</span><div class="chips" id="gA2"></div></div>
     <div class="g" id="a2extra" hidden><span class="l">Block operator and technique</span><div class="chips" id="gA2s"></div><div class="chips" id="gA2t"></div></div>
     <div class="g"><span class="l">Procedures and monitoring</span><div class="chips" id="gProc"></div></div>
@@ -144,7 +143,7 @@
     <label class="l" for="hpFile">Choose the export</label><input type="file" id="hpFile" accept=".csv,text/csv,text/comma-separated-values">
     <div class="g" id="hpConfirm" hidden><div id="hpList" class="g"></div><div class="actions"><button class="btn primary" id="hpGo" type="button">Import</button><button class="btn" id="hpNo" type="button">Cancel</button></div></div>
   </div>
-  <div class="note">Version 1.7. Cases are stored on this phone and in the places above, nowhere else.</div>
+  <div class="note">Version 1.8. Cases are stored on this phone and in the places above, nowhere else.</div>
 </section>
 </main>
 <nav><a href="#new" data-v="new">New case</a><a href="#cases" data-v="cases">Cases</a><a href="#summary" data-v="summary">Summary</a><a href="#backup" data-v="backup">Backup</a></nav>
