@@ -13,10 +13,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1.8.1">
 </head>
 <body>
-<header><div><h1>Anaesthetic Logbook</h1><div class="ver">Version 1.8</div></div><div id="sync">Loading…</div></header>
+<header><div><h1>Anaesthetic Logbook</h1><div class="ver">Version 1.8.1</div></div><div id="sync">Loading…</div></header>
 <main>
 <section class="view" id="v-new">
   <div class="banner" id="nag" hidden><span id="nagText"></span><a class="linkbtn" href="#backup">Open Backup</a></div>
@@ -143,13 +143,13 @@
     <label class="l" for="hpFile">Choose the export</label><input type="file" id="hpFile" accept=".csv,text/csv,text/comma-separated-values">
     <div class="g" id="hpConfirm" hidden><div id="hpList" class="g"></div><div class="actions"><button class="btn primary" id="hpGo" type="button">Import</button><button class="btn" id="hpNo" type="button">Cancel</button></div></div>
   </div>
-  <div class="note">Version 1.8. Cases are stored on this phone and in the places above, nowhere else.</div>
+  <div class="note">Version 1.8.1. Cases are stored on this phone and in the places above, nowhere else.</div>
 </section>
 </main>
 <nav><a href="#new" data-v="new">New case</a><a href="#cases" data-v="cases">Cases</a><a href="#summary" data-v="summary">Summary</a><a href="#backup" data-v="backup">Backup</a></nav>
 <div id="report" hidden><div class="rbar"><button class="btn small primary" id="rpPrint" type="button">Print or save as PDF</button><button class="btn small" id="rpSave" type="button">Save as file</button><button class="btn small" id="rpClose" type="button">Close</button></div><div id="rpBody"></div></div>
 <div id="toast" role="status"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=1.8.1"></script>
 </body>
 </html>

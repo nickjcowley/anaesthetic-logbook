@@ -786,12 +786,20 @@ async function start(){
       all=all.map(c=>{ if(!c.h) return c; const n=Object.assign({},c), s=c.h.tAn||c.h.tAnRoom, e=c.h.tRec||c.h.tEnd; if(s&&e){n.s=s;n.e=e} if(!n.sup&&n.notes==='Added from hospital theatre record') n.sup=supFromHosp(c.h.cons,c.h.anaes,me);
         if(n.s!==c.s||n.e!==c.e||n.sup!==c.sup){n.u=now;dirty[n.id]=n;k++;return n} return c });
       meta.v=3; if(k) meta.changed=true; await persist() } }catch(e){ toast('This browser is blocking storage, so cases cannot be kept. Leave private browsing.') }
-  F=blank(); setupForm(); setupList(); setupSummary(); setupBackup(); setupHospImport(); setupDates(); loadForm(blank()); setRange('12 months'); route(); syncLabel();
+  try{ F=blank(); setupForm(); setupList(); setupSummary(); setupBackup(); setupHospImport(); setupDates(); loadForm(blank()); setRange('12 months'); route(); syncLabel(); }
+  catch(e){ startFailed(e); return }
   window.addEventListener('hashchange',route);
   window.addEventListener('online',()=>sync(true));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cfg&&Date.now()-meta.lastSync>5*60e3)sync(true)});
   if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().catch(()=>{});
   if('serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(cfg) sync(true);
+}
+/* If start-up fails (for example a half-finished update), say so and offer a clean reload instead of sitting on "Loading…". Stored cases are not touched. */
+function startFailed(e){
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});
+  const el=$('sync'); el.className='warn'; el.innerHTML='The app didn\'t start. <button type="button" class="linkbtn" id="fixReload">Reload</button>';
+  $('fixReload').onclick=async()=>{ try{ const k=await caches.keys(); await Promise.all(k.map(x=>caches.delete(x))) }catch(x){} location.reload() };
+  try{console.error(e)}catch(x){}
 }
 start();
