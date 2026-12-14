@@ -16,10 +16,10 @@
 <link rel="stylesheet" href="style.css?v=1.8.1">
 </head>
 <body>
-<header><div><h1>Anaesthetic Logbook</h1><div class="ver">Version 1.8.2</div></div><div id="sync">Loading…</div></header>
+<header><div><h1>Anaesthetic Logbook</h1><div class="ver">Version 1.8.3</div></div><div id="sync">Loading…</div></header>
 <main>
 <section class="view" id="v-new">
-  <div class="banner" id="nag" hidden><span id="nagText"></span><a class="linkbtn" href="#backup">Open Backup</a></div>
+  <div class="banner" id="nag" hidden><span id="nagText"></span><a class="linkbtn" id="nagLink" href="#backup">Open Backup</a></div>
   <div class="banner" id="editBanner" hidden><span id="editText"></span><button class="linkbtn" id="cancelEdit" type="button">Cancel</button></div>
   <div class="card">
     <div class="row">
@@ -105,7 +105,7 @@
       <div class="g"><label class="l" for="ghPass">Encryption passphrase (only if your logbook is already encrypted)</label><input type="password" id="ghPass" autocomplete="current-password"></div>
       <button class="btn primary" id="ghConnect" type="button">Connect</button>
     </div>
-    <div class="g" id="ghChoice" hidden><div id="ghChoiceText"></div><div class="actions"><button class="btn" id="ghUseRemote" type="button">Keep the GitHub copy</button><button class="btn" id="ghUseLocal" type="button">Keep this phone's copy</button><button class="btn" id="ghCancel" type="button">Cancel</button></div></div>
+    <div class="g" id="ghChoice" hidden><div id="ghChoiceText"></div><div class="actions"><button class="btn primary" id="ghCombine" type="button">Combine both (recommended)</button><button class="btn" id="ghUseRemote" type="button">Use the GitHub copy only</button><button class="btn danger" id="ghUseLocal" type="button">Replace GitHub with this phone's copy</button><button class="btn" id="ghCancel" type="button">Cancel</button></div></div>
     <div class="actions" id="ghOn" hidden><button class="btn primary" id="ghSync" type="button">Sync now</button><button class="btn" id="ghReload" type="button">Reload from GitHub</button><button class="btn danger" id="ghOff" type="button">Disconnect</button></div>
     <div class="note warn" id="ghErr" hidden></div>
     <div class="g" id="encBox" hidden>
@@ -143,7 +143,7 @@
     <label class="l" for="hpFile">Choose the export</label><input type="file" id="hpFile" accept=".csv,text/csv,text/comma-separated-values">
     <div class="g" id="hpConfirm" hidden><div id="hpList" class="g"></div><div class="actions"><button class="btn primary" id="hpGo" type="button">Import</button><button class="btn" id="hpNo" type="button">Cancel</button></div></div>
   </div>
-  <div class="note">Version 1.8.2. Cases are stored on this phone and in the places above, nowhere else.</div>
+  <div class="note">Version 1.8.3. Cases are stored on this phone and in the places above, nowhere else.</div>
 </section>
 </main>
 <nav><a href="#new" data-v="new">New case</a><a href="#cases" data-v="cases">Cases</a><a href="#summary" data-v="summary">Summary</a><a href="#backup" data-v="backup">Backup</a></nav>

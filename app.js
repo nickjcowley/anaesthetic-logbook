@@ -334,10 +334,16 @@ function drawBackup(){
   const stale=all.length&&(!meta.lastBackup||(meta.changed&&Date.now()-meta.lastBackup>30*864e5));
   $('bkState').textContent='Last backup file saved: '+when(meta.lastBackup)+'.'; $('bkState').className='note'+(stale?' warn':'');
   const nt=untidy().length; $('tdState').textContent=nt?nt+(nt===1?' case uses':' cases use')+' an operation name that has a standard form (for example "laparoscopic cholecystectomy" becomes "lap chole").':'Operation names are tidy.'; $('tdGo').hidden=!nt; if(!tdArmed) $('tdGo').textContent='Rename '+nt+(nt===1?' case':' cases');
-  $('nag').hidden=!(all.length===0||stale);
-  $('nagText').textContent=all.length===0?'No cases on this phone yet. Load your logbook file in Backup.':'No backup file saved '+(meta.lastBackup?'in the last 30 days':'yet')+'.';
+  const lonely=!cfg&&all.length<20;
+  $('nag').hidden=!(lonely||stale); $('nag').classList.toggle('alarm',lonely);
+  $('nagText').textContent=lonely?(all.length===0?'This phone has no cases and is not connected to your logbook on GitHub. Connect in Backup before entering cases, or they will be kept on this phone only.':'This phone has only '+all.length+' case'+(all.length===1?'':'s')+' and is not connected to your logbook on GitHub. Connect in Backup: you can combine '+(all.length===1?'it':'them')+' with your logbook there.'):'No backup file saved '+(meta.lastBackup?'in the last 30 days':'yet')+'.';
+  $('nagLink').textContent=lonely?'Connect':'Open Backup';
 }
-let encChanging=false;
+let encChanging=false, replArmed=false; const REPL_LABEL="Replace GitHub with this phone's copy";
+/* Combine this phone's cases with the GitHub logbook: GitHub's cases plus any case only on this phone, and the newer version of any case on both. */
+function combinePlan(R){ const m=new Map(R.map(c=>[c.id,c])), push=[]; let added=0, updated=0;
+  all.forEach(c=>{ const g=m.get(c.id); if(!g){m.set(c.id,c);push.push(c);added++} else if((c.u||0)>(g.u||0)&&JSON.stringify(c)!==JSON.stringify(g)){m.set(c.id,c);push.push(c);updated++} });
+  return {list:[...m.values()],push,added,updated} }
 function drawEnc(){
   const box=$('encBox'); if(!box) return; box.hidden=!cfg; if(!cfg) return;
   const mode=lockEnv?'unlock':!crypt?'on':encChanging?'change':'done';
@@ -362,16 +368,18 @@ function setupBackup(){
       let rem; try{ rem=await ghGet(c,'') }catch(e){ if(!e.needPass) throw e; const p=$('ghPass').value; if(!p) throw new Error('This logbook is encrypted. Enter its passphrase above, then Connect.');
         $('ghConnect').textContent='Unlocking…'; const k=await keyFromPass(p,e.env); await openText(await ghGetRaw(c),k.raw); useKey(k); rem=await ghGet(c,'') }
       $('ghToken').value=''; $('ghPass').value='';
-      if(!rem.missing&&all.length){ const n=readCsv(rem.text).cases.length; pendingCfg=c; pendingRemote=rem;
-        $('ghChoiceText').textContent='GitHub already has a logbook with '+n.toLocaleString('en-GB')+' cases, and this phone has '+all.length.toLocaleString('en-GB')+'. Which should be kept?';
+      if(!rem.missing&&all.length){ const R=readCsv(rem.text).cases, plan=combinePlan(R); pendingCfg=c; pendingRemote=rem; replArmed=false; $('ghUseLocal').textContent=REPL_LABEL;
+        $('ghChoiceText').textContent='GitHub has your logbook with '+R.length.toLocaleString('en-GB')+' cases. This phone has '+all.length.toLocaleString('en-GB')+'. Combining keeps everything: '+
+          (plan.added+plan.updated?(plan.added?plan.added+' case'+(plan.added===1?'':'s')+' from this phone will be added':'')+(plan.added&&plan.updated?' and ':'')+(plan.updated?plan.updated+' updated':'')+', giving '+plan.list.length.toLocaleString('en-GB')+' cases.':'everything on this phone is already on GitHub.');
         $('ghChoice').hidden=false; $('ghErr').hidden=true; drawBackup() }
       else { cfg=c; meta.sha='';meta.etag=''; meta.replace=!!rem.missing&&all.length>0; if(!rem.missing){all=readCsv(rem.text).cases;dirty={};meta.sha=rem.sha;meta.lastSync=Date.now();cache=null}
         await persist(); toast('Connected'); syncLabel(); refresh(); sync(false) }
     }catch(e){ err(e instanceof TypeError?'Could not reach GitHub. Check your connection.':e.message) }
     $('ghConnect').disabled=false; $('ghConnect').textContent='Connect';
   };
-  const choose=useRemote=>{ cfg=pendingCfg; meta.etag='';
-    if(useRemote){all=readCsv(pendingRemote.text).cases;dirty={};meta.sha=pendingRemote.sha;meta.replace=false;meta.lastSync=Date.now()} else {dirty={};meta.sha='';meta.replace=true}
+  const choose=mode=>{ cfg=pendingCfg; meta.etag='';
+    if(mode==='combine'){const plan=combinePlan(readCsv(pendingRemote.text).cases); all=plan.list; dirty={}; plan.push.forEach(n=>{dirty[n.id]=n}); meta.sha=pendingRemote.sha; meta.replace=false; meta.lastSync=Date.now(); if(plan.push.length) meta.changed=true}
+    else if(mode==='remote'){all=readCsv(pendingRemote.text).cases;dirty={};meta.sha=pendingRemote.sha;meta.replace=false;meta.lastSync=Date.now()} else {dirty={};meta.sha='';meta.replace=true}
     pendingCfg=pendingRemote=null; $('ghChoice').hidden=true; cache=null; persist(); toast('Connected'); syncLabel(); refresh(); sync(false) };
   $('encChange').onclick=()=>{encChanging=true;drawEnc()};
   $('encCancel').onclick=()=>{encChanging=false;$('encPass').value='';$('encPass2').value='';drawEnc()};
@@ -389,7 +397,8 @@ function setupBackup(){
     }catch(e){ err(e.needPass?'That passphrase does not unlock this logbook.':e instanceof TypeError?'Could not reach GitHub. Check your connection.':e.message) }
     b.disabled=false; b.textContent=label;
   };
-  $('ghUseRemote').onclick=()=>choose(true); $('ghUseLocal').onclick=()=>choose(false);
+  $('ghCombine').onclick=()=>choose('combine'); $('ghUseRemote').onclick=()=>choose('remote');
+  $('ghUseLocal').onclick=()=>{ if(!replArmed){replArmed=true;$('ghUseLocal').textContent='Tap again: GitHub will then hold only the '+all.length.toLocaleString('en-GB')+' case'+(all.length===1?'':'s')+' on this phone';return} replArmed=false; choose('local') };
   $('ghCancel').onclick=()=>{pendingCfg=pendingRemote=null;$('ghChoice').hidden=true;drawBackup()};
   const report=ok=>toast(ok===null?'A sync is already running. Try again in a moment.':ok?'Up to date: '+cases().length.toLocaleString('en-GB')+' cases, '+all.filter(c=>c.h).length+' with a theatre record':(syncErr||'Could not reach GitHub. Check your connection and try again.'));
   $('ghSync').onclick=async()=>{toast('Syncing…');report(await sync(true))};
@@ -563,7 +572,7 @@ function save(force){
   checking=false; missing(); $('formErr').hidden=true;
   const editing=!!F.id&&!F._copy, c=JSON.parse(JSON.stringify(F)); delete c._copy; delete c.dur;
   if(!editing) c.id='n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  store(c); toast(editing?'Changes saved':'Saved: '+c.op);
+  store(c); toast((editing?'Changes saved':'Saved: '+c.op)+(cfg?'':'. On this phone only: connect in Backup'));
   loadForm(editing?blank():blank({d:c.d,e:c.e||c.s,sup:c.sup,spec:c.spec,pri:c.pri}));
   document.querySelector('main').scrollTop=0; refresh();
 }

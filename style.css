@@ -121,3 +121,5 @@ button:disabled{opacity:.6}
 .dt td.sb{padding-right:0}
 .lg{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
 .lg .sbt,.lg .sbv,.lg .sbn{width:12px;border-radius:3px}
+.banner.alarm{background:var(--warn);color:var(--bg);font-weight:500}
+.banner.alarm .linkbtn{color:var(--bg);font-weight:600}
