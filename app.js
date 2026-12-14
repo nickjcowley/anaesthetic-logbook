@@ -418,14 +418,20 @@ function setupBackup(){
 function download(name,text){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:name.endsWith('.csv')?'text/csv':name.endsWith('.html')?'text/html':'text/plain'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000) }
 
 /* ---------- option lists learned from the logbook, most used recently first ---------- */
+/* Standard choices, so the form always has options even before any cases are on this device */
+const BASE={sup:['Consultant Solo','Teaching: ST','Teaching: Novice','Consultant'],
+  spec:['General','Trauma','Orthopaedics','Gynae','Urology','ENT','Maxillo-facial','Vascular','Obstetrics','Intensive Care','Ophthalmics','Plastics','Dental','Paediatrics','Resuscitation'],
+  a1:['GA ETT IPPV','GA LMA IPPV','GA LMA SV','GA Mask','Spinal','Sedation','LA','Monitoring only'],
+  a2:['Spinal','Epidural Lumbar','Epidural Thoracic','Fascia Iliaca','Femoral','Adductor canal block','Popliteal and adductor canal','Brachial Plexus Interscalene','Brachial Plexus Supraclavicular','Brachial Plexus Axillary','TAP block','Rectus sheath','Erector spinae','Subtenon'],
+  proc:['TCI','Sedline','Arterial line','CVP internal jugular','RSI','c mac intubation','Nasal intubation','Awake fibreoptic intubation']};
 let optCache=null;
 function opts(){
   if(optCache) return optCache;
   const cut=shiftYears(today(),-3), all=cases();
-  const rank=get=>{const m=new Map();for(const c of all){for(const v of get(c)){if(!v)continue;m.set(v,(m.get(v)||0)+1+(c.d>=cut?5:0))}}return [...m].sort((a,b)=>b[1]-a[1]).map(x=>x[0])};
+  const rank=(get,base)=>{const m=new Map();for(const c of all){for(const v of get(c)){if(!v)continue;m.set(v,(m.get(v)||0)+1+(c.d>=cut?5:0))}} const r=[...m].sort((a,b)=>b[1]-a[1]).map(x=>x[0]); (base||[]).forEach(v=>{if(!m.has(v))r.push(v)}); return r};
   const ops=new Map();
   for(const c of all){const k=normOp(c.op); if(!k)continue; let o=ops.get(k); if(!o){o={k,label:c.op.replace(/\s+/g,' ').trim(),w:0,spec:{},last:c};ops.set(k,o)} const w=1+(c.d>=cut?5:0); o.w+=w; o.spec[c.spec]=(o.spec[c.spec]||0)+w}
-  optCache={sup:rank(c=>[c.sup]),spec:rank(c=>[c.spec]),a1:rank(c=>[c.a1]),a2:rank(c=>[c.a2]),proc:rank(c=>(c.procs||[]).map(p=>p[0])),ops:[...ops.values()].sort((a,b)=>b.w-a.w),opMap:ops};
+  optCache={sup:rank(c=>[c.sup],BASE.sup),spec:rank(c=>[c.spec],BASE.spec),a1:rank(c=>[c.a1],BASE.a1),a2:rank(c=>[c.a2],BASE.a2),proc:rank(c=>(c.procs||[]).map(p=>p[0]),BASE.proc),ops:[...ops.values()].sort((a,b)=>b.w-a.w),opMap:ops};
   return optCache;
 }
 

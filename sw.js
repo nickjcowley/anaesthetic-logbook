@@ -1,4 +1,4 @@
-const CACHE='logbook-v12';
+const CACHE='logbook-v13';
 const V='?v=1.8.1';
 const SHELL=['./','index.html','style.css'+V,'app.js'+V,'manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 /* Fetch the shell straight from the server (cache:'reload') so a half-updated browser cache can't pair a new page with an old app.js. */
